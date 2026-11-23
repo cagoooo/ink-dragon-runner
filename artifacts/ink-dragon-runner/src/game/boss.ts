@@ -103,10 +103,10 @@ export function updateBossState(
   boss.bullets = boss.bullets.filter((b) => b.x > -50 && b.y < canvasHeight + 50);
 }
 
-export function drawBoss(ctx: CanvasRenderingContext2D, boss: BossState, width: number) {
+export function drawBoss(ctx: CanvasRenderingContext2D, boss: BossState, width: number, height: number) {
   if (!boss.active) return;
 
-  const horizonY = ctx.canvas.height * 0.75;
+  const horizonY = height * 0.75;
 
   // 1. 警告標語
   if (boss.warningTimer > 0) {

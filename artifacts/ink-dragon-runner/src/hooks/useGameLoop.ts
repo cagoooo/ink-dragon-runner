@@ -17,6 +17,13 @@ import {
 import { createPowerUp, drawPowerUp } from '../game/powerups';
 import { triggerBossTrial, updateBossState } from '../game/boss';
 
+// 所有物理與計時都以「固定 60Hz 邏輯步」為單位（config.ts 的數值是每步單位），
+// 不論螢幕是 30/60/120Hz，每秒都跑 60 步，遊戲速度才會一致。
+const STEP_MS = 1000 / 60;
+const STEP_EPSILON_MS = 1; // 容許 1ms 誤差，避免 60Hz 螢幕偶爾少跑一步造成抖動
+const MAX_STEPS_PER_FRAME = 5; // 單一畫面最多補 5 步，避免卡頓後一次補太多
+const JUMP_BUFFER_STEPS = 6; // 跳躍緩衝：落地前 6 步（約 100ms）按的跳會在落地後補跳
+
 export const useGameLoop = (
   canvasRef: React.RefObject<HTMLCanvasElement | null>,
   stateRef: React.MutableRefObject<GameState>,
@@ -25,6 +32,7 @@ export const useGameLoop = (
   playPowerUpCollect?: () => void,
   playShieldBreak?: () => void,
   playBoost?: () => void,
+  playJump?: () => void,
 ) => {
   const requestRef = useRef<number>(0);
   const wasJumpingRef = useRef<boolean>(false);
@@ -37,18 +45,18 @@ export const useGameLoop = (
 
     let lastTime = performance.now();
     let frameAccumulator = 0;
+    let stepAccumulator = 0;
 
-    const loop = (time: number) => {
-      const dt = time - lastTime;
-      lastTime = time;
+    // 分頁隱藏期間瀏覽器會停止 rAF；回到分頁時重設時間基準，避免一次補算或瞬間撞上障礙
+    const onVisibilityChange = () => {
+      lastTime = performance.now();
+      stepAccumulator = 0;
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-      if (dt > 100) {
-        requestRef.current = requestAnimationFrame(loop);
-        return;
-      }
-
-      const width = canvas.width;
-      const height = canvas.height;
+    // 一個固定 60Hz 的邏輯步（原本每個畫面執行一次的遊戲邏輯，內容不變）
+    const step = (width: number, height: number) => {
+      const dt = STEP_MS;
       const state = stateRef.current;
       const horizonY = height * GAME_CONFIG.HORIZON_RATIO;
       const dragonX = width * 0.15;
@@ -63,6 +71,7 @@ export const useGameLoop = (
         if (state.dragon.boostTimer > 0) state.dragon.boostTimer--;
         if (state.dragon.doubleScoreTimer > 0) state.dragon.doubleScoreTimer--;
         if (state.dragon.invincibleTimer > 0) state.dragon.invincibleTimer--;
+        if (state.dragon.jumpBuffer > 0) state.dragon.jumpBuffer--;
 
         // 墨龍物理運動
         if (state.dragon.isJumping) {
@@ -82,6 +91,14 @@ export const useGameLoop = (
             wasJumpingRef.current = false;
             // 剛落地：產生落地水墨粒子
             state.particles.push(...spawnLandParticles(dragonX + GAME_CONFIG.DRAGON_W / 2, horizonY));
+            // 跳躍緩衝：落地前一瞬間按過跳，落地後立刻補跳
+            if (state.dragon.jumpBuffer > 0) {
+              state.dragon.jumpBuffer = 0;
+              state.dragon.isJumping = true;
+              state.dragon.vy = GAME_CONFIG.JUMP_VY;
+              state.dragon.isDucking = false;
+              if (playJump) playJump();
+            }
           }
         }
 
@@ -260,6 +277,9 @@ export const useGameLoop = (
               // 無護盾且無衝刺：撞擊死亡
               state.particles.push(...spawnCollisionParticles(dragonRect.x + dragonRect.w / 2, dragonRect.y + dragonRect.h / 2));
               playHit();
+              if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                try { navigator.vibrate(80); } catch { /* 不支援震動的裝置略過 */ }
+              }
               setGameOver();
               break;
             }
@@ -281,7 +301,38 @@ export const useGameLoop = (
         state.particles = updateParticles(state.particles, 1);
       }
 
-      // 畫面繪製序列
+    };
+
+    const loop = (time: number) => {
+      const dt = time - lastTime;
+      lastTime = time;
+
+      if (dt > 100) {
+        stepAccumulator = 0;
+        requestRef.current = requestAnimationFrame(loop);
+        return;
+      }
+
+      // 邏輯尺寸（CSS 像素）；畫布實體解析度可能因 devicePixelRatio 較大
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      const state = stateRef.current;
+
+      // 固定步長累加器：累滿一步就跑一次邏輯（120Hz 約兩個畫面一步，30Hz 一個畫面兩步）
+      stepAccumulator += dt;
+      let steps = 0;
+      while (stepAccumulator >= STEP_MS - STEP_EPSILON_MS) {
+        step(width, height);
+        stepAccumulator -= STEP_MS;
+        steps++;
+        if (steps >= MAX_STEPS_PER_FRAME) {
+          stepAccumulator = 0;
+          break;
+        }
+      }
+
+      // 畫面繪製序列（每個 rAF 畫一次）
+      ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
       ctx.clearRect(0, 0, width, height);
       drawBackground(ctx, state, width, height);
 
@@ -301,7 +352,8 @@ export const useGameLoop = (
 
     requestRef.current = requestAnimationFrame(loop);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [canvasRef, stateRef, setGameOver, playHit, playPowerUpCollect, playShieldBreak, playBoost]);
+  }, [canvasRef, stateRef, setGameOver, playHit, playPowerUpCollect, playShieldBreak, playBoost, playJump]);
 };

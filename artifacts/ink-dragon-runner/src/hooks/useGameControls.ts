@@ -1,6 +1,9 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { GameState } from '../game/state';
 import { GAME_CONFIG } from '../game/config';
+
+const JUMP_BUFFER_STEPS = 6; // 約 100ms（60Hz 邏輯步）
+const TOUCH_CLICK_GUARD_MS = 700; // 觸控後忽略補發 click 的時間
 
 export const useGameControls = (
   stateRef: React.MutableRefObject<GameState>,
@@ -8,7 +11,9 @@ export const useGameControls = (
   playJump: () => void,
   ensureAudioCtx: () => void,
 ) => {
-  
+  // 最近一次觸控的時間：觸控後瀏覽器會補發 click，要忽略才不會重複觸發（跳兩次／蹲下變跳）
+  const lastTouchAtRef = useRef(0);
+
   const handleJump = useCallback(() => {
     if (stateRef.current.mode !== 'PLAYING') {
       ensureAudioCtx();
@@ -20,6 +25,9 @@ export const useGameControls = (
       stateRef.current.dragon.vy = GAME_CONFIG.JUMP_VY;
       stateRef.current.dragon.isDucking = false;
       playJump();
+    } else {
+      // 跳躍緩衝：空中按下的跳，落地後約 100ms 內自動補跳
+      stateRef.current.dragon.jumpBuffer = JUMP_BUFFER_STEPS;
     }
   }, [stateRef, startGame, playJump, ensureAudioCtx]);
 
@@ -64,6 +72,11 @@ export const useGameControls = (
   }, [handleJump, handleDuck]);
 
   const onTouchStart = useCallback((e: React.TouchEvent) => {
+    lastTouchAtRef.current = performance.now();
+    // 按鈕、連結、輸入框等互動元素上的觸控，不可觸發跳躍或重新開始（延續 v1.2.3 的輸入框隔離）
+    if ((e.target as HTMLElement | null)?.closest?.('button, a, input, textarea, select, label')) {
+      return;
+    }
     if (stateRef.current.mode !== 'PLAYING') {
       ensureAudioCtx();
       startGame();
@@ -78,8 +91,15 @@ export const useGameControls = (
   }, [stateRef, startGame, handleJump, handleDuck, ensureAudioCtx]);
 
   const onTouchEnd = useCallback((_e: React.TouchEvent) => {
+    lastTouchAtRef.current = performance.now();
     handleDuck(false);
   }, [handleDuck]);
 
-  return { onTouchStart, onTouchEnd, handleJump };
+  // 最外層的 click：滑鼠點擊照舊跳躍；觸控後補發的 click 已由 onTouchStart 處理過，直接忽略
+  const onClick = useCallback(() => {
+    if (performance.now() - lastTouchAtRef.current < TOUCH_CLICK_GUARD_MS) return;
+    handleJump();
+  }, [handleJump]);
+
+  return { onTouchStart, onTouchEnd, onClick, handleJump };
 };

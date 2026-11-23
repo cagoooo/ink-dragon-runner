@@ -16,7 +16,7 @@ export const drawObstacles = (
   ctx.save();
 
   // 繪製巨龍 BOSS 及其攻擊波
-  drawBoss(ctx, state.boss, width);
+  drawBoss(ctx, state.boss, width, height);
 
   for (const obs of state.obstacles) {
     ctx.save();

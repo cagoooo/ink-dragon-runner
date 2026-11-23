@@ -40,6 +40,7 @@ export interface GameState {
     boostTimer: number; // 神龍無敵衝刺剩餘幀數
     doubleScoreTimer: number; // 雙倍得分剩餘幀數
     invincibleTimer: number; // 護盾破裂短暫無敵幀數
+    jumpBuffer: number; // 跳躍緩衝剩餘邏輯步數（空中按跳，落地後補跳）
   };
   obstacles: Obstacle[];
   powerUps: PowerUpItem[];
@@ -68,6 +69,7 @@ export const createInitialState = (): GameState => ({
     boostTimer: 0,
     doubleScoreTimer: 0,
     invincibleTimer: 0,
+    jumpBuffer: 0,
   },
   obstacles: [],
   powerUps: [],

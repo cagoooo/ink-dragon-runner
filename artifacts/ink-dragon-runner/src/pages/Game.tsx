@@ -12,9 +12,9 @@ export default function Game() {
 
   const { stateRef, uiState, startGame, setGameOver } = useGameState();
   const { playJump, playHit, playPowerUpCollect, playShieldBreak, playBoost, toggleMute, isMuted, ensureCtx } = useAudio(stateRef);
-  const { onTouchStart, onTouchEnd, handleJump } = useGameControls(stateRef, startGame, playJump, ensureCtx);
+  const { onTouchStart, onTouchEnd, onClick } = useGameControls(stateRef, startGame, playJump, ensureCtx);
 
-  useGameLoop(canvasRef, stateRef, setGameOver, playHit, playPowerUpCollect, playShieldBreak, playBoost);
+  useGameLoop(canvasRef, stateRef, setGameOver, playHit, playPowerUpCollect, playShieldBreak, playBoost, playJump);
 
   // Leaderboard & Skin state
   const [leaderboard, setLeaderboard] = useState<ScoreEntry[]>([]);
@@ -75,8 +75,10 @@ export default function Game() {
   useEffect(() => {
     const handleResize = () => {
       if (canvasRef.current) {
-        canvasRef.current.width = window.innerWidth;
-        canvasRef.current.height = window.innerHeight;
+        // 實體解析度乘上 devicePixelRatio（最多 2 倍）讓 Retina 螢幕線條更銳利；CSS 尺寸與遊戲邏輯座標不變
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvasRef.current.width = Math.round(window.innerWidth * dpr);
+        canvasRef.current.height = Math.round(window.innerHeight * dpr);
       }
     };
     handleResize();
@@ -89,7 +91,7 @@ export default function Game() {
   return (
     <div
       className="relative w-full h-[100dvh] min-h-[100vh] overflow-hidden select-none bg-[#F5F0E8] text-[#2C1810] transition-colors duration-1000"
-      onClick={handleJump}
+      onClick={onClick}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchEnd}
